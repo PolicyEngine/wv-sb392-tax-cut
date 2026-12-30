@@ -1,6 +1,9 @@
 """Tests for the wv_tax_cut.household module."""
 
+import pytest
+
 from wv_tax_cut.household import build_household_situation
+from wv_tax_cut.reforms import create_wv_reverted_reform
 
 
 class TestBuildHouseholdSituation:
@@ -164,3 +167,38 @@ class TestBuildHouseholdSituation:
         assert "you" in situation["marital_units"]["your marital unit"]["members"]
         assert "your first dependent's marital unit" in situation["marital_units"]
         assert "your second dependent's marital unit" in situation["marital_units"]
+
+
+@pytest.mark.parametrize(
+    "spouse, children, earnings, expected_pre, expected_current, expected_gain",
+    [
+        (None, [], 144_882, 104_244.44, 104_546.35, 301.91),
+        (None, [7], 146_618, 111_386.72, 111_688.00, 301.28),
+        # Both levels include the same $18,981.05 ACA premium tax credit.
+        (39, [4, 10], 79_704, 89_165.58, 89_296.67, 131.09),
+    ],
+    ids=["single", "single-parent", "married"],
+)
+def test_wv_net_income_and_cut(
+    spouse, children, earnings, expected_pre, expected_current, expected_gain
+):
+    from policyengine_us import Simulation
+
+    def net_income(reform=None):
+        situation = build_household_situation(
+            age_head=41,
+            age_spouse=spouse,
+            dependent_ages=children,
+            income=earnings,
+            year=2026,
+            max_earnings=500_000,
+            include_axes=False,
+        )
+        simulation = Simulation(situation=situation, reform=reform)
+        return float(simulation.calculate("household_net_income", 2026)[0])
+
+    pre_cut = net_income(create_wv_reverted_reform())
+    current = net_income()
+    assert round(pre_cut, 2) == expected_pre
+    assert round(current, 2) == expected_current
+    assert round(current - pre_cut, 2) == expected_gain
